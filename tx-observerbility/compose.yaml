@@ -1,0 +1,105 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: tx-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root_secret
+      MYSQL_DATABASE: tx_db
+      MYSQL_USER: tx_user
+      MYSQL_PASSWORD: tx_pass
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "tx_user", "-ptx_pass"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tx-net
+
+  tx-api:
+    build:
+      context: ./app
+      dockerfile: dockerfile
+    image: tx-relay-api:local
+    container_name: tx-relay-api
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      PORT: 5000
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: tx_user
+      DB_PASSWORD: tx_pass
+      DB_NAME: tx_db
+    ports:
+      - "5000:5000"
+    networks:
+      - tx-net
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: tx-node-exporter
+    restart: unless-stopped
+    pid: host
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.rootfs=/rootfs"
+      - "--path.sysfs=/host/sys"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+    ports:
+      - "9100:9100"
+    networks:
+      - tx-net
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: tx-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+    ports:
+      - "9090:9090"
+    depends_on:
+      - tx-api
+      - node-exporter
+    networks:
+      - tx-net
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: tx-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin_password
+    volumes:
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - tx-net
+
+volumes:
+  mysql_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  tx-net:
+    driver: bridge
