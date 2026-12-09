@@ -57,7 +57,7 @@ services:
       - "--path.sysfs=/host/sys"
       - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
     ports:
-      - "9100:9100"
+      - "9101:9100"
     networks:
       - tx-net
 
@@ -72,7 +72,7 @@ services:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
     ports:
-      - "9090:9090"
+      - "9091:9090"
     depends_on:
       - tx-api
       - node-exporter
@@ -89,7 +89,7 @@ services:
     volumes:
       - grafana_data:/var/lib/grafana
     ports:
-      - "3000:3000"
+      - "3010:3000"
     depends_on:
       - prometheus
     networks:

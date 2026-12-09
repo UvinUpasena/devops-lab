@@ -8,4 +8,6 @@ app.use(express.json());
 app.use('/', healthRoutes);
 app.use('/tx', txRoutes);
 
+console.log('[APP] Express app initialized with routes: / (health), /tx (transactions)');
+
 module.exports = app;
