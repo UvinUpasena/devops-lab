@@ -48,7 +48,7 @@ It bridges hands-on **L2 Production Support / TechOps** practices—triaging tra
                               ▼
                         ┌─────────────┐
                         │    mysql    │
-                        │(:3307->3306)│
+                        │(:13307->3306)│
                         └─────────────┘
 
 Folder structure
