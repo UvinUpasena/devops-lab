@@ -9,7 +9,7 @@ services:
       MYSQL_USER: ${MYSQL_USER}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
     ports:
-      - "3307:3306"
+      - "127.0.0.1:13307:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -27,6 +27,7 @@ services:
     image: tx-relay-api:local
     container_name: tx-relay-api
     restart: unless-stopped
+    stop_grace_period: 15s
     depends_on:
       mysql:
         condition: service_healthy
@@ -36,8 +37,20 @@ services:
       DB_USER: ${MYSQL_USER}
       DB_PASSWORD: ${MYSQL_PASSWORD}
       DB_NAME: ${MYSQL_DATABASE}
+      RANDOM_ERROR_RATE: "${RANDOM_ERROR_RATE:-0.05}"
+      SLOW_DELAY_MS: "${SLOW_DELAY_MS:-2500}"
     ports:
       - "5000:5000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:5000/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     networks:
       - tx-net
 

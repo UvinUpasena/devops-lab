@@ -1,41 +1,73 @@
 const app = require('./app');
 const config = require('./config/env');
 const { initDb, closeDb } = require('./db/pool');
-/*
-async function shutdown(signal) {
-  console.log(`[SHUTDOWN] Received ${signal}, closing MySQL pool...`);
-  await closeDb();
-  process.exit(0);
-}
-*/
-// in above shutdown function, it should also stop the http server gracefully, 
-// but rn it closes the db pool while request is still being processed, which can lead to errors.
-// so below It stops accepting new requests, lets current ones finish, then closes the pool. 
-
 let server;
+let initializationPromise;
+let shutdownPromise;
+let shutdownRequested = false;
 
 async function shutdown(signal) {
+  if (shutdownPromise) return shutdownPromise;
+
+  shutdownRequested = true;
   console.log(`[SHUTDOWN] Received ${signal}, stopping server...`);
-  server.close(async () => {
-    await closeDb();
-    process.exit(0);
-  });
-  setTimeout(() => process.exit(1), 10000).unref(); // force exit after 10s
+
+  const forceExitTimer = setTimeout(() => process.exit(1), 10000);
+  forceExitTimer.unref();
+
+  shutdownPromise = (async () => {
+    try {
+      if (initializationPromise) {
+        await initializationPromise.catch(() => {});
+      }
+
+      if (server?.listening) {
+        await new Promise((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+        });
+      }
+
+      await closeDb();
+      clearTimeout(forceExitTimer);
+      console.log('[SHUTDOWN] Server and database pool closed.');
+      process.exit(0);
+    } catch (error) {
+      clearTimeout(forceExitTimer);
+      console.error(`[SHUTDOWN_ERROR] ${error.message}`);
+      process.exit(1);
+    }
+  })();
+
+  return shutdownPromise;
 }
 
-// inside the startup block:
-server = app.listen(config.port, () => { ... });
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
-process.on('SIGINT', () => shutdown('SIGINT'));
-
-(async () => {
+async function startServer() {
   try {
-    await initDb();
-    server = app.listen(config.port, () => {
-      console.log(`Transaction Relay API listening on port ${config.port}`);
+    initializationPromise = initDb();
+    await initializationPromise;
+
+    if (shutdownRequested) return;
+
+    await new Promise((resolve, reject) => {
+      server = app.listen(config.port, resolve);
+      server.once('error', reject);
     });
+
+    console.log(`Transaction Relay API listening on port ${config.port}`);
   } catch (err) {
+    if (shutdownRequested) return;
+
     console.error(`[STARTUP_ERROR] ${err.message}`);
+    try {
+      await closeDb();
+    } catch (closeError) {
+      console.error(`[DB_CLOSE_ERROR] ${closeError.message}`);
+    }
     process.exit(1);
   }
-})();
+}
+
+void startServer();
